@@ -20,6 +20,7 @@ okhttp = "5.3.2"
 zxingAndroidEmbedded = "4.3.0"
 androidxRoom = "2.7.2"
 androidxWork = "2.10.2"
+androidxCarApp = "1.7.0"
 ksp = "2.2.20-2.0.4"
 
 [libraries]
@@ -42,6 +43,7 @@ androidx-room-runtime = { module = "androidx.room:room-runtime", version.ref = "
 androidx-room-ktx = { module = "androidx.room:room-ktx", version.ref = "androidxRoom" }
 androidx-room-compiler = { module = "androidx.room:room-compiler", version.ref = "androidxRoom" }
 androidx-work-runtime-ktx = { module = "androidx.work:work-runtime-ktx", version.ref = "androidxWork" }
+androidx-car-app = { module = "androidx.car.app:app", version.ref = "androidxCarApp" }
 
 [plugins]
 androidApplication = { id = "com.android.application", version.ref = "agp" }
