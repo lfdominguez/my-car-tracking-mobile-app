@@ -72,13 +72,28 @@ class CockpitPresenterTest {
     @Test
     fun tripAccumulatorIntegratesAndCapsGaps() {
         val trip = TripAccumulator()
+        trip.reset(0)
         for (s in 0..60) trip.tick(s * 1_000L, 60.0, 6.0, null) // one minute at 1 Hz
         assertEquals(1.0, trip.distanceKm, 1e-9)
         assertEquals(0.1, trip.fuelLiters, 1e-9)
-        trip.tick(3_600_000, 60.0, 6.0, null) // 59 min gap, capped to 5 s
-        assertEquals(65_000L, trip.elapsedMs)
+        trip.tick(3_600_000, 60.0, 6.0, null) // 59 min gap: integration capped to 5 s...
+        assertEquals(1.0 + 60.0 * 5 / 3600, trip.distanceKm, 1e-9)
+        assertEquals(3_600_000L, trip.elapsedMs) // ...but trip time is wall time since start
         val m = present(DashboardState(), FuelClass.GASOLINE, trip)
         assertEquals("Trip avg", m.metrics[1].label)
         assertEquals("10.0", m.metrics[1].value)
+        assertEquals("1:00", m.metrics[3].value)
+    }
+
+    @Test
+    fun tripResetStartsANewTrip() {
+        val trip = TripAccumulator()
+        trip.reset(0)
+        trip.tick(0, 50.0, 5.0, 10.0)
+        trip.tick(1_000, 50.0, 5.0, 10.0)
+        trip.reset(10_000)
+        assertEquals(0.0, trip.distanceKm)
+        assertEquals(0.0, trip.energyKwh)
+        assertEquals(0L, trip.elapsedMs)
     }
 }

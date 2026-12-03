@@ -48,27 +48,41 @@ data class CockpitModel(
     val chips: List<Pair<String, Boolean>>,
 )
 
+/**
+ * Process-wide totals of the active trip. [com.domivega.gps_car.ForegroundTrackingService]
+ * resets it on trip start and ticks it with every 1 Hz sample, so the car screen shows the
+ * whole trip no matter when Android Auto connected.
+ */
+val liveTrip = TripAccumulator()
+
 /** Integrates distance, fuel and energy over wall-clock time for the current trip. */
 class TripAccumulator {
-    var distanceKm = 0.0; private set
-    var fuelLiters = 0.0; private set
-    var energyKwh = 0.0; private set
-    var elapsedMs = 0L; private set
-    private var lastMs: Long? = null
+    @Volatile var distanceKm = 0.0; private set
+    @Volatile var fuelLiters = 0.0; private set
+    @Volatile var energyKwh = 0.0; private set
+    @Volatile private var startMs: Long? = null
+    @Volatile private var lastMs: Long? = null
 
-    fun reset() {
-        distanceKm = 0.0; fuelLiters = 0.0; energyKwh = 0.0; elapsedMs = 0L; lastMs = null
+    /** Wall time since the trip started, up to the latest tick. */
+    val elapsedMs: Long get() {
+        val start = startMs ?: return 0L
+        return ((lastMs ?: start) - start).coerceAtLeast(0L)
+    }
+
+    @Synchronized
+    fun reset(nowMs: Long) {
+        distanceKm = 0.0; fuelLiters = 0.0; energyKwh = 0.0; startMs = nowMs; lastMs = null
     }
 
     /** [fuelLph] must already be null when liquid fuel does not apply (hybrid at RPM 0). */
+    @Synchronized
     fun tick(nowMs: Long, speedKmh: Double?, fuelLph: Double?, packKw: Double?) {
+        if (startMs == null) startMs = nowMs
         val prev = lastMs
         lastMs = nowMs
         if (prev == null) return
-        // Cap the step so a suspended screen does not book minutes of phantom distance.
-        val dtMs = (nowMs - prev).coerceIn(0L, MAX_STEP_MS)
-        val dtH = dtMs / 3_600_000.0
-        elapsedMs += dtMs
+        // Cap the integration step so a stalled tick does not book phantom distance.
+        val dtH = (nowMs - prev).coerceIn(0L, MAX_STEP_MS) / 3_600_000.0
         speedKmh?.let { distanceKm += it * dtH }
         fuelLph?.let { fuelLiters += it * dtH }
         packKw?.let { energyKwh += it * dtH }
@@ -222,10 +236,13 @@ object CockpitPresenter {
     }
 
     /** Liquid fuel flow, or null where litres do not apply (EV; hybrid with the engine stopped). */
-    fun effectiveFuelLph(state: DashboardState, fuelClass: FuelClass): Double? = when {
+    fun effectiveFuelLph(state: DashboardState, fuelClass: FuelClass): Double? =
+        effectiveFuelLph(fuelClass, state.rpm?.value, state.fuelRateLph)
+
+    fun effectiveFuelLph(fuelClass: FuelClass, rpm: Double?, fuelRateLph: Double?): Double? = when {
         !fuelClass.usesLiquidFuel -> null
-        fuelClass.liquidFuelRequiresRpm && (state.rpm?.value ?: 0.0) <= 0.0 -> null
-        else -> state.fuelRateLph
+        fuelClass.liquidFuelRequiresRpm && (rpm ?: 0.0) <= 0.0 -> null
+        else -> fuelRateLph
     }
 
     private fun perHundred(perHour: Double?, speed: Double?): String =

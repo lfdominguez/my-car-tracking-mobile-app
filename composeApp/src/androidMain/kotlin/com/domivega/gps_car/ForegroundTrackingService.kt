@@ -51,6 +51,9 @@ import com.domivega.gps_car.motion.MotionWindow
 import com.domivega.gps_car.obd.EcuTrackingGate
 import com.domivega.gps_car.obd.FuelLevelReading
 import com.domivega.gps_car.obd.HvBatteryReading
+import com.domivega.gps_car.car.CockpitPresenter
+import com.domivega.gps_car.car.liveTrip
+import com.domivega.gps_car.fuel.FuelClass
 import com.domivega.gps_car.obd.ObdBleManager
 import com.domivega.gps_car.obd.ObdDebugLog
 import com.domivega.gps_car.obd.TelemetrySpikeFilter
@@ -297,6 +300,7 @@ class ForegroundTrackingService : Service(), SensorEventListener {
         val epoch = collectionEpoch.incrementAndGet()
         currentState = TrackingState.TRACKING
         tripStartedAtMs = System.currentTimeMillis()
+        liveTrip.reset(tripStartedAtMs)
         speedZeroSinceMs = null
         spikeFilter.reset()
         Log.d(TAG, "Starting tracking... epoch=$epoch")
@@ -515,6 +519,17 @@ class ForegroundTrackingService : Service(), SensorEventListener {
         val faultCodes = tripFaultCodeToken?.let { token ->
             ObdBleManager.takeTripStartFaultCodes(token)?.also { tripFaultCodeToken = null }
         }
+
+        liveTrip.tick(
+            nowMs = nowMs,
+            speedKmh = cleaned.speedKph,
+            fuelLph = CockpitPresenter.effectiveFuelLph(
+                FuelClass.fromName(appSettings.fuelClass),
+                cleaned.rpm,
+                pidValues["ff125a"],
+            ),
+            packKw = pidValues[HvBatteryReading.KEY_PACK_KW],
+        )
 
         val sample = Sample(
             trackingId = enqueueId!!,
