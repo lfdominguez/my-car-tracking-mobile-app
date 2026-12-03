@@ -25,6 +25,24 @@ object EcuTrackingGate {
         if (lastSeenMoving) MOVING_DROPOUT_GRACE_MS else DEFAULT_STOP_GRACE_MS
 
     /**
+     * After a person ends a trip by hand, auto-start stays suppressed until the vehicle has been
+     * off for [graceMs] — a real park, not an OBD blip — so the next drive re-arms it.
+     *
+     * @param offSinceMs when the vehicle was first seen off while latched, or null.
+     * @return whether the latch still holds, and the off-since time to carry forward.
+     */
+    fun manualStopLatch(
+        vehicleOn: Boolean,
+        offSinceMs: Long?,
+        nowMs: Long,
+        graceMs: Long = DEFAULT_STOP_GRACE_MS,
+    ): Pair<Boolean, Long?> {
+        if (vehicleOn) return true to null
+        val since = offSinceMs ?: nowMs
+        return if (nowMs - since >= graceMs) false to null else true to since
+    }
+
+    /**
      * @param disconnectStartedAtMs wall clock when continuous disconnect began, or null if connected.
      * @return true when tracking should stop for a sustained disconnect.
      */

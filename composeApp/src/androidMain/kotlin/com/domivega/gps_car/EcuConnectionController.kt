@@ -39,6 +39,23 @@ object EcuConnectionController {
     private var disconnectStartedAtMs: Long? = null
     private var disconnectGraceMs: Long = EcuTrackingGate.DEFAULT_STOP_GRACE_MS
 
+    /** Set when a person ends the trip; blocks auto-start until the vehicle is parked. */
+    @Volatile private var manualStopLatched = false
+    private var manualStopOffSinceMs: Long? = null
+
+    /** A person ended the trip (notification, car screen): end it and don't auto-restart it. */
+    fun stopTripByUser(context: Context) {
+        manualStopOffSinceMs = null
+        manualStopLatched = true
+        context.startForegroundServiceCompat(ForegroundTrackingService.ACTION_STOP)
+    }
+
+    /** A person started a trip: auto start/stop return to normal duty. */
+    fun startTripByUser(context: Context) {
+        manualStopLatched = false
+        context.startForegroundServiceCompat(ForegroundTrackingService.ACTION_START)
+    }
+
     private val prefsListener =
         SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             if (key == ForegroundTrackingService.KEY_TRACKING_ID) {
@@ -98,6 +115,18 @@ object EcuConnectionController {
             ObdBleManager.refreshVehicleOn()
             val (on, moving) = ObdBleManager.vehicleOnAndMoving()
             val tracking = isTrackingActive()
+            if (manualStopLatched) {
+                val (held, offSince) = EcuTrackingGate.manualStopLatch(
+                    vehicleOn = on,
+                    offSinceMs = manualStopOffSinceMs,
+                    nowMs = System.currentTimeMillis(),
+                )
+                manualStopOffSinceMs = offSince
+                if (!held) {
+                    manualStopLatched = false
+                    Log.i(TAG, "vehicle parked since manual stop → auto-start re-armed ($reason)")
+                }
+            }
             val priorGrace = disconnectStartedAtMs
             // Fixed when the timer arms, so a later speed decode cannot shorten it mid-dropout.
             val graceMs = if (priorGrace == null) EcuTrackingGate.graceFor(moving) else disconnectGraceMs
@@ -127,6 +156,8 @@ object EcuConnectionController {
                     // Poll backup must not spam START every 5s while already tracking.
                     // Still assert START on vehicle-on edges / init / prefs to recover WAITING+prefs.
                     if (tracking && reason == "poll") return@withLock
+                    // The person stopped this drive; restarting it would undo their tap.
+                    if (manualStopLatched) return@withLock
                     Log.i(
                         TAG,
                         "vehicle on → ensure tracking service START " +

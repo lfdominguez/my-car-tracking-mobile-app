@@ -42,11 +42,20 @@ variant per fuel class. No map and no route; Waze or Google Maps handle navigati
 - Electric: there is no RPM gauge and no litres anywhere. The screen uses kW, kWh/100, trip kWh and SoC.
 - Diesel: the fuel chip shows the grade (e.g. `Diesel · B7`), and the red zone starts earlier.
 
+## Trip totals and manual stop
+
+- `ForegroundTrackingService` owns the trip totals (`liveTrip` in `CockpitModel.kt`). It resets them
+  on trip start and adds to them on every 1 Hz sample. The car screen only reads them, so the numbers
+  cover the whole trip whenever Android Auto connects. Trip time is wall time since the trip started.
+- A Stop from the car screen or the notification goes through `EcuConnectionController.stopTripByUser`.
+  That sets a latch which keeps auto-start off until the vehicle has been off for the normal stop grace
+  (`EcuTrackingGate.manualStopLatch`), so the next drive starts by itself again. A manual Start clears
+  the latch. The latch lives in memory only, so a process restart re-arms auto-start.
+
 ## Known limits
 
-- Trip distance, time and energy are integrated on the phone while the car screen is alive and a trip
-  is active. They reset when a new trip starts. If the phone is plugged in mid-trip, the numbers count
-  from that moment.
+- This is a platform rule and cannot be fixed in the app: Android Auto shows one navigation app at a
+  time, so the cockpit and Waze/Maps take turns on the main screen.
 - The host validator allows every host in debug builds. Release builds use the library's allowlist of
   Google hosts.
 

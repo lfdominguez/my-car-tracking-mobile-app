@@ -15,8 +15,9 @@ import com.domivega.gps_car.settings.AppSettings
 class ServiceControlReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
-            ForegroundTrackingService.ACTION_START -> context.startForegroundServiceCompat(ForegroundTrackingService.ACTION_START)
-            ForegroundTrackingService.ACTION_STOP -> context.startForegroundServiceCompat(ForegroundTrackingService.ACTION_STOP)
+            // Broadcasts here come from the notification button or another signed app: a person.
+            ForegroundTrackingService.ACTION_START -> EcuConnectionController.startTripByUser(context)
+            ForegroundTrackingService.ACTION_STOP -> EcuConnectionController.stopTripByUser(context)
             ForegroundTrackingService.ACTION_SHUTDOWN -> context.startForegroundServiceCompat(ForegroundTrackingService.ACTION_SHUTDOWN)
             ObdIdleConnectScheduler.ACTION -> {
                 ObdBleManager.initialize(context.applicationContext)

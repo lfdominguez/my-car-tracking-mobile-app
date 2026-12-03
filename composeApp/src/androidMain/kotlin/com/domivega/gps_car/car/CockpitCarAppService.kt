@@ -18,13 +18,13 @@ import androidx.car.app.navigation.model.NavigationTemplate
 import androidx.car.app.validation.HostValidator
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
+import com.domivega.gps_car.EcuConnectionController
 import com.domivega.gps_car.ForegroundTrackingService
 import com.domivega.gps_car.data.AndroidCarMetricSource
 import com.domivega.gps_car.data.queue.UploadStatusDataSource
 import com.domivega.gps_car.fuel.FuelClass
 import com.domivega.gps_car.fuel.FuelTypePreset
 import com.domivega.gps_car.settings.AppSettings
-import com.domivega.gps_car.startForegroundServiceCompat
 import com.domivega.gps_car.ui.dashboardStates
 import com.domivega.gps_car.ui.state.DashboardState
 import kotlinx.coroutines.CoroutineScope
@@ -58,7 +58,6 @@ class CockpitCarAppService : CarAppService() {
 
 private class CockpitScreen(carContext: CarContext) : Screen(carContext), DefaultLifecycleObserver {
     private val renderer = CockpitRenderer()
-    private val trip = TripAccumulator()
     private val settings = AppSettings(carContext)
     private val trackingPrefs: SharedPreferences =
         carContext.getSharedPreferences("tracking_prefs", Context.MODE_PRIVATE)
@@ -70,7 +69,6 @@ private class CockpitScreen(carContext: CarContext) : Screen(carContext), Defaul
     private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key != ForegroundTrackingService.KEY_TRACKING_ID) return@OnSharedPreferenceChangeListener
         val now = isTrackingNow()
-        if (now && !tracking) trip.reset()
         if (now != tracking) {
             tracking = now
             invalidate() // swap Start/Stop in the action strip
@@ -101,17 +99,6 @@ private class CockpitScreen(carContext: CarContext) : Screen(carContext), Defaul
             .stateIn(s, SharingStarted.Eagerly, DashboardState())
         s.launch {
             while (isActive) {
-                // ponytail: trip totals only accumulate while this screen lives, so a phone
-                // plugged in mid-trip counts from then on; move into the service if that matters.
-                if (tracking) {
-                    val st = states.value
-                    trip.tick(
-                        nowMs = System.currentTimeMillis(),
-                        speedKmh = st.speed?.value,
-                        fuelLph = CockpitPresenter.effectiveFuelLph(st, fuelClass()),
-                        packKw = st.hvPackKw,
-                    )
-                }
                 render()
                 delay(FRAME_MS)
             }
@@ -129,9 +116,8 @@ private class CockpitScreen(carContext: CarContext) : Screen(carContext), Defaul
         val toggle = Action.Builder()
             .setTitle(if (tracking) "Stop trip" else "Start trip")
             .setOnClickListener {
-                carContext.startForegroundServiceCompat(
-                    if (tracking) ForegroundTrackingService.ACTION_STOP else ForegroundTrackingService.ACTION_START,
-                )
+                if (tracking) EcuConnectionController.stopTripByUser(carContext)
+                else EcuConnectionController.startTripByUser(carContext)
             }
             .build()
         return NavigationTemplate.Builder()
@@ -147,7 +133,7 @@ private class CockpitScreen(carContext: CarContext) : Screen(carContext), Defaul
             state = states.value,
             fuelClass = fuelClass(),
             grade = FuelTypePreset.fromName(settings.fuelType),
-            trip = trip,
+            trip = liveTrip,
             pendingUploads = UploadStatusDataSource.status.value.pendingUploadableCount,
         )
         val canvas = try {

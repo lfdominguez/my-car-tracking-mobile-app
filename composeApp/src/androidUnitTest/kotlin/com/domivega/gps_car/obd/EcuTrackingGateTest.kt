@@ -164,4 +164,24 @@ class EcuTrackingGateTest {
         assertFalse(EcuTrackingGate.shouldBindServerSession(vehicleOn = false))
         assertTrue(EcuTrackingGate.shouldBindServerSession(vehicleOn = true))
     }
+
+    @Test
+    fun `manual stop latch holds while the vehicle stays on`() {
+        assertEquals(true to null, EcuTrackingGate.manualStopLatch(vehicleOn = true, offSinceMs = null, nowMs = 1_000))
+    }
+
+    @Test
+    fun `manual stop latch survives a short off blip`() {
+        val (held, since) = EcuTrackingGate.manualStopLatch(vehicleOn = false, offSinceMs = null, nowMs = 1_000)
+        assertTrue(held)
+        assertEquals(1_000L, since)
+        // Back on before grace: the off timer restarts from scratch.
+        assertEquals(true to null, EcuTrackingGate.manualStopLatch(vehicleOn = true, offSinceMs = since, nowMs = 30_000))
+    }
+
+    @Test
+    fun `manual stop latch clears after a sustained park`() {
+        val graceEnd = 1_000 + EcuTrackingGate.DEFAULT_STOP_GRACE_MS
+        assertEquals(false to null, EcuTrackingGate.manualStopLatch(vehicleOn = false, offSinceMs = 1_000, nowMs = graceEnd))
+    }
 }
