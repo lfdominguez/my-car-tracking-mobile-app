@@ -25,6 +25,10 @@ data class DashboardState(
     val hvPackVolts: Double? = null,
     /** Hybrid/EV pack current (A), negative while charging. From SAE PID 0x9A. */
     val hvPackAmps: Double? = null,
+    /** Hybrid/EV state of charge (%). From SAE PID 0x5B. */
+    val hvSocPct: Double? = null,
+    /** Liquid fuel flow (L/h) from the fuel-rate calculator (`ff125a`). */
+    val fuelRateLph: Double? = null,
     val isTracking: Boolean = false,
     val obdEnabled: Boolean = true,
     val isGpsLocked: Boolean = false,
