@@ -28,6 +28,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.UUID
@@ -110,6 +111,13 @@ class ForegroundTrackingService : Service(), SensorEventListener {
     private var sampleClockWakeLock: PowerManager.WakeLock? = null
 
     private val isStartingSession = AtomicBoolean(false)
+
+    /**
+     * The bind runs beside the sample clock. Its queue rewrite + id flip and the clock's
+     * enqueue share this lock, so a sample is never queued under a local id that was
+     * just rewritten away.
+     */
+    private val sessionIdLock = Mutex()
     private var lastSessionStartAttempt = 0L
     /** Bumped on Stop (and Start) so late GPS/bind coroutines cannot recreate a session. */
     private val collectionEpoch = AtomicLong(0L)
@@ -262,10 +270,12 @@ class ForegroundTrackingService : Service(), SensorEventListener {
                 return
             }
             val boundId = serverId!!
-            runCatching { queueRepo.rewriteTrackingId(localId, boundId) }
-                .onFailure { Log.e(TAG, "Failed to rewrite tracking ids", it) }
-            trackingId = boundId
-            prefs.edit { putString(KEY_TRACKING_ID, boundId) }
+            sessionIdLock.withLock {
+                runCatching { queueRepo.rewriteTrackingId(localId, boundId) }
+                    .onFailure { Log.e(TAG, "Failed to rewrite tracking ids", it) }
+                trackingId = boundId
+                prefs.edit { putString(KEY_TRACKING_ID, boundId) }
+            }
             SampleUploadScheduler.enqueue(this)
             Log.i(TAG, "Session bound local=$localId → server=$boundId")
         } catch (e: Exception) {
@@ -432,8 +442,9 @@ class ForegroundTrackingService : Service(), SensorEventListener {
         val id = sessionId!!
 
         // Keep trying to bind server session in background (never mint a new local id here).
+        // Launched, not awaited: /start is a network call and the 1 Hz clock must not wait on it.
         if (!LocalTrackingIds.isUploadable(id)) {
-            tryBindServerSession(epochAtStart = epochAtStart)
+            serviceScope.launch(Dispatchers.IO) { tryBindServerSession(epochAtStart = epochAtStart) }
         }
 
         // Stop may have landed during bind attempt.
@@ -585,8 +596,14 @@ class ForegroundTrackingService : Service(), SensorEventListener {
         )
         // Local enqueue only — never block collection on network.
         val toEnqueue = SampleFieldFilter.apply(sample, appSettings.sampleUploadFieldFlags())
-        runCatching { queueRepo.enqueue(enqueueId, toEnqueue) }
-            .onFailure { Log.e(TAG, "Failed to enqueue sample", it) }
+        sessionIdLock.withLock {
+            // Same trip bound to a server id since enqueueId was read: queue under that id.
+            val target = currentSessionIdOrNull()
+                ?.takeIf { epochAtStart == collectionEpoch.get() } ?: enqueueId
+            val row = if (target == enqueueId) toEnqueue else toEnqueue.copy(trackingId = target)
+            runCatching { queueRepo.enqueue(target, row) }
+                .onFailure { Log.e(TAG, "Failed to enqueue sample", it) }
+        }
 
         val speedText = cleaned.speedKph?.let { "${"%1$.0f".format(it)} km/h" } ?: "?"
         updateLiveTrackingNotification(
