@@ -4,17 +4,21 @@ import android.content.Context
 import com.domivega.gps_car.network.Sample
 import kotlinx.serialization.json.Json
 
+/** How a [Sample] is stored in the queue (enqueue) and read back (upload). One instance, so
+ *  the two sides cannot drift apart. */
+internal val sampleQueueJson = Json {
+    ignoreUnknownKeys = true
+    explicitNulls = false
+    encodeDefaults = true
+}
+
 /**
  * Durable local queue for samples waiting to be uploaded.
  */
 class SampleQueueRepository(context: Context) {
     private val dao = TrackingDatabase.getInstance(context).pendingSampleDao()
 
-    private val json = Json {
-        ignoreUnknownKeys = true
-        explicitNulls = false
-        encodeDefaults = true
-    }
+    private val json = sampleQueueJson
 
     suspend fun enqueue(trackingId: String, sample: Sample) {
         val now = System.currentTimeMillis()
