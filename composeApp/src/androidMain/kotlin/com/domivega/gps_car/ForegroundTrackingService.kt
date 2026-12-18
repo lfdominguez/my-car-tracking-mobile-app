@@ -222,7 +222,12 @@ class ForegroundTrackingService : Service(), SensorEventListener {
             val localId = trackingId ?: prefs.getString(KEY_TRACKING_ID, null) ?: return
             Log.d(TAG, "Binding server session for localId=$localId")
             val startToken = appSettings.apiToken
-            val startResult = repo.notifyStart()
+            val startedAtMs = TrackingCollectionGate.sessionStartMs(
+                oldestQueuedMs = runCatching { queueRepo.oldestRecordedAt(localId) }.getOrNull(),
+                tripStartedAtMs = tripStartedAtMs,
+                nowMs = System.currentTimeMillis(),
+            )
+            val startResult = repo.notifyStart(startedAtMs)
             startResult.exceptionOrNull()?.let { error ->
                 val kind = UploadFailureClassifier.classify(error.message ?: error.toString())
                 kind.pauseReason()?.let { reason ->

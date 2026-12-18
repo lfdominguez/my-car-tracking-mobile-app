@@ -9,8 +9,8 @@ import com.domivega.gps_car.network.ApiClient
 class TrackingRepository(private val api: ApiClient) {
 
     /** Server tracking id, or the failure (so callers can spot a revoked token). */
-    suspend fun notifyStart(): Result<String> {
-        return api.startSession().map { it.id }
+    suspend fun notifyStart(startedAtMs: Long): Result<String> {
+        return api.startSession(startedAtMs).map { it.id }
     }
 
     /** Returns Result so callers can persist pending stop on failure. */

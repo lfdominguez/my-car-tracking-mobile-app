@@ -95,6 +95,9 @@ interface PendingSampleDao {
     )
     suspend fun getByTrackingId(trackingId: String): List<PendingSampleEntity>
 
+    @Query("SELECT MIN(recorded_at) FROM pending_samples WHERE tracking_id = :trackingId")
+    suspend fun oldestRecordedAt(trackingId: String): Long?
+
     @Query(
         """
         UPDATE pending_samples

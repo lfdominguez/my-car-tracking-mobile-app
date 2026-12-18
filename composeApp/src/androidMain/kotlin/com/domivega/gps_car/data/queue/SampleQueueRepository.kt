@@ -46,6 +46,9 @@ class SampleQueueRepository(context: Context) {
         }
     }
 
+    /** Epoch millis of the oldest sample still queued under [trackingId], or null. */
+    suspend fun oldestRecordedAt(trackingId: String): Long? = dao.oldestRecordedAt(trackingId)
+
     suspend fun countPending(): Int = dao.countPending()
 
     suspend fun countFailed(): Int = dao.countByStatus(PendingSampleStatus.FAILED)
