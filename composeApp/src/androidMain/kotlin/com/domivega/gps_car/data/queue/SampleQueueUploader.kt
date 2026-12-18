@@ -13,7 +13,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.serialization.json.Json
 
 /**
  * Periodically drains [PendingSampleDao] via [ApiClient.sendSamples].
@@ -34,11 +33,7 @@ class SampleQueueUploader(
 ) {
     private val appContext = context.applicationContext
     private val dao = TrackingDatabase.getInstance(appContext).pendingSampleDao()
-    private val json = Json {
-        ignoreUnknownKeys = true
-        explicitNulls = false
-        encodeDefaults = true
-    }
+    private val json = sampleQueueJson
 
     private val flushMutex = Mutex()
     private var job: Job? = null

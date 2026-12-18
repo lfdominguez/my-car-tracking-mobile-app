@@ -269,10 +269,13 @@ data class Sample(
     val acc: Double? = null,
 
     // Fuel & Engine Performance
+    // Null means "not read", never 0: the queue stores samples with explicitNulls = false,
+    // so a non-null default would turn a missed PID into RPM 0 / speed 0 on decode, which
+    // the platform reads as engine off (hybrid) or EV-mode driving.
     @SerialName("vehicle_engine_rpm")
-    val vehicleEngineRpm: Double? = 0.0,
+    val vehicleEngineRpm: Double? = null,
     @SerialName("vehicle_speed_kph")
-    val vehicleSpeedKph: Double? = 0.0,
+    val vehicleSpeedKph: Double? = null,
     @SerialName("fuel_consumption_rate")
     val fuelConsumptionRate: Double? = null,
     @SerialName("engine_load_pct")
