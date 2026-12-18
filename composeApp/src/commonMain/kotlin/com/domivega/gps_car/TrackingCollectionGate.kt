@@ -44,4 +44,15 @@ object TrackingCollectionGate {
         val id = serverId ?: return false
         return isUploadable(id)
     }
+
+    /**
+     * `timestamp_start` for a late `/start` bind. The server rejects samples recorded more
+     * than a few minutes before the trip's start, so a trip that began offline must be
+     * opened at its first queued sample, not at the moment the network came back.
+     * Falls back to the in-memory trip start (0 after a process restart), then to now.
+     */
+    fun sessionStartMs(oldestQueuedMs: Long?, tripStartedAtMs: Long, nowMs: Long): Long {
+        val candidate = oldestQueuedMs ?: tripStartedAtMs.takeIf { it > 0 } ?: nowMs
+        return minOf(candidate, nowMs)
+    }
 }

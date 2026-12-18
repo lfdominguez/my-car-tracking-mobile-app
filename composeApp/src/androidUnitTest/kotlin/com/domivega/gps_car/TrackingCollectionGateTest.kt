@@ -1,5 +1,6 @@
 package com.domivega.gps_car
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -118,5 +119,16 @@ class TrackingCollectionGateTest {
                 isUploadable = { !it.startsWith("local:") },
             ),
         )
+    }
+
+    @Test
+    fun `late bind opens the trip at the oldest queued sample`() {
+        val now = 1_000_000L
+        assertEquals(400_000L, TrackingCollectionGate.sessionStartMs(400_000L, 700_000L, now))
+        // Nothing queued yet: fall back to the in-memory trip start, then to now.
+        assertEquals(700_000L, TrackingCollectionGate.sessionStartMs(null, 700_000L, now))
+        assertEquals(now, TrackingCollectionGate.sessionStartMs(null, 0L, now))
+        // A clock that jumped backwards never sends a start in the future.
+        assertEquals(now, TrackingCollectionGate.sessionStartMs(2_000_000L, 0L, now))
     }
 }

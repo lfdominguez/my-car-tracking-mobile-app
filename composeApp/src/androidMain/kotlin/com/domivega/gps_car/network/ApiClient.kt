@@ -65,8 +65,7 @@ class ApiClient(private val settings: AppSettings) {
         }
     }
 
-    suspend fun startSession(): Result<StartResponse> {
-        val startedAtMs = System.currentTimeMillis()
+    suspend fun startSession(startedAtMs: Long = System.currentTimeMillis()): Result<StartResponse> {
         val tank = settings.tankCapacityL.takeIf { it > 0.0 }
         val startRequest = StartRequest(
             timestampStart = rfc3339FromEpochMillis(startedAtMs),
