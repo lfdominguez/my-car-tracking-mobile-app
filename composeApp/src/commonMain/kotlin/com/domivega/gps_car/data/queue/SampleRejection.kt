@@ -10,6 +10,16 @@ object SampleRejection {
     }
 
     /**
+     * The server no longer knows the trip — it purges trips that stayed empty 48 h past
+     * their end, so a phone offline that long uploads into a deleted trip. The uploader
+     * recreates the trip instead of dropping the rows (see [PurgedTripRecovery]).
+     */
+    fun isUnknownTrack(reason: String): Boolean {
+        val r = reason.lowercase()
+        return r.contains("unknown_track") || r.contains("unknown tracking")
+    }
+
+    /**
      * Reasons that will never succeed on retry — drop the local row.
      *
      * Note: do **not** drop `track_finished` here. Older servers reject late

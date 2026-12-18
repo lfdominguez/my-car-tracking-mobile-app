@@ -142,6 +142,8 @@ class SampleQueueUploader(
                 val rejectedByRecordedAt = response.rejected.groupBy { it.recordedAt }
                 val toDelete = ArrayList<Long>()
                 val failedByError = LinkedHashMap<String, MutableList<Long>>()
+                // Rows whose trip the server purged, by tracking id: recreated below.
+                val orphaned = LinkedHashMap<String, MutableList<Long>>()
 
                 for ((recordedAt, entities) in entityByRecordedAt) {
                     val rejections = rejectedByRecordedAt[recordedAt].orEmpty()
@@ -151,6 +153,12 @@ class SampleQueueUploader(
                     }
                     entities.forEachIndexed { index, entity ->
                         val rejection = rejections.getOrNull(index) ?: rejections.first()
+                        if (SampleRejection.isUnknownTrack(rejection.reason) &&
+                            !isRecreation(entity.trackingId)
+                        ) {
+                            orphaned.getOrPut(entity.trackingId) { mutableListOf() }.add(entity.id)
+                            return@forEachIndexed
+                        }
                         // Drop duplicates / unknown-track / bad coords. Keep track_finished
                         // so Retry can drain after server late-accept is deployed.
                         if (SampleRejection.isTerminal(rejection.reason)) {
@@ -172,6 +180,10 @@ class SampleQueueUploader(
                 }
                 for ((error, failedIds) in failedByError) {
                     dao.markFailed(failedIds, error.take(MAX_ERROR_LEN))
+                }
+                for ((oldId, rowIds) in orphaned) {
+                    dao.restoreToPending(rowIds)
+                    recreatePurgedTrip(oldId)
                 }
 
                 onFlushSuccess()
@@ -238,6 +250,45 @@ class SampleQueueUploader(
                 lastError = lastError,
             ),
         )
+    }
+
+    /** old tracking id → id of the trip recreated for it; `recreated:<id>` marks recreations. */
+    private val recreatedTrips = appContext.getSharedPreferences("recreated_trips", Context.MODE_PRIVATE)
+
+    private fun isRecreation(trackingId: String) =
+        recreatedTrips.getBoolean("recreated:$trackingId", false)
+
+    /**
+     * The server purged [oldId] (empty 48 h past its end) while its samples sat in this queue.
+     * Open a new trip at the oldest queued sample, move the rows onto it, and let the next
+     * flush upload them. No /stop: the server's stale-trip sweep finishes it, and its end
+     * time follows the samples as they land. On failure the rows stay PENDING for a retry.
+     */
+    private suspend fun recreatePurgedTrip(oldId: String) {
+        val action = PurgedTripRecovery.decide(
+            knownNewId = recreatedTrips.getString(oldId, null),
+            rejectedIdIsRecreation = isRecreation(oldId),
+        )
+        val newId = when (action) {
+            is PurgedTripRecovery.Action.MoveTo -> action.newId
+            PurgedTripRecovery.Action.Drop -> return
+            PurgedTripRecovery.Action.Recreate -> {
+                val oldestMs = dao.oldestRecordedAt(oldId) ?: return
+                val id = api.startSession(minOf(oldestMs, System.currentTimeMillis()))
+                    .onFailure { Log.w(TAG, "Recreating purged trip $oldId failed", it) }
+                    .getOrNull()?.id
+                    ?.takeIf { LocalTrackingIds.isUploadable(it) && it != oldId }
+                    ?: return
+                recreatedTrips.edit()
+                    .putString(oldId, id)
+                    .putBoolean("recreated:$id", true)
+                    .apply()
+                Log.i(TAG, "Server purged trip $oldId — recreated as $id")
+                id
+            }
+        }
+        SampleQueueRepository(appContext).rewriteTrackingId(oldId, newId)
+        SampleUploadScheduler.enqueue(appContext)
     }
 
     private fun onFlushSuccess() {
